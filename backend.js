@@ -1,19 +1,41 @@
 /* Public project URL and publishable key ONLY. All access is enforced by RLS. */
 window.ValloiBackend=(()=>{
  const BASE='https://exqwjrdzitoxoneehxwx.supabase.co', KEY="sb_publishable_dMHaq-hNBW1U7m15kzgSOA_HsGIx8hn", BUCKET='valloi-private';
- const slot=role=>'valloi.'+role+'.session.v1';
- function session(role){try{return JSON.parse(sessionStorage.getItem(slot(role))||'null')}catch{return null}}
- function clear(role){sessionStorage.removeItem(slot(role))}
- async function request(path,{role,method='GET',body,headers={},token,raw=false}={}){
-  const access=token||session(role)?.access_token;
-  const h={apikey:KEY,...headers};if(access)h.Authorization='Bearer '+access;
+
+ const slot=role=>'valloi.'+role+'.session.v2', oldSlot=role=>'valloi.'+role+'.session.v1';
+ const pending={},memory={};
+ function read(store,key){try{return JSON.parse(store.getItem(key)||'null')}catch{return null}}
+ function session(role){if(!role)return null;return read(localStorage,slot(role))||read(sessionStorage,slot(role))||memory[role]||read(sessionStorage,oldSlot(role))}
+ function remembered(role){return !!read(localStorage,slot(role))}
+ function clear(role){delete memory[role];for(let store of [localStorage,sessionStorage])for(let key of [slot(role),oldSlot(role)])try{store.removeItem(key)}catch{}}
+ function expiry(s){if(Number.isFinite(s.expires_at))return s.expires_at;try{let part=s.access_token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/');return JSON.parse(atob(part)).exp||0}catch{return 0}}
+ function persist(role,s,remember){let safe={access_token:s.access_token,refresh_token:s.refresh_token,expires_at:s.expires_at||Math.floor(Date.now()/1000)+(s.expires_in||3600)};if(!safe.access_token||!safe.refresh_token)throw Error('Session incomplète.');memory[role]=safe;let target=remember?localStorage:sessionStorage,other=remember?sessionStorage:localStorage;try{target.setItem(slot(role),JSON.stringify(safe));other.removeItem(slot(role));sessionStorage.removeItem(oldSlot(role))}catch{try{sessionStorage.setItem(slot(role),JSON.stringify(safe))}catch{}}return safe}
+ async function transport(path,{method='GET',body,headers={},token,raw=false}={}){
+  const h={apikey:KEY,...headers};if(token)h.Authorization='Bearer '+token;
   if(body!==undefined&&!(body instanceof Blob)){h['Content-Type']='application/json';body=JSON.stringify(body)}
-  const response=await fetch(BASE+path,{method,headers:h,body,cache:'no-store',credentials:'omit'});
-  if(!response.ok){let detail;try{detail=await response.json()}catch{}throw Error(detail?.message||detail?.msg||detail?.error_description||('Erreur serveur '+response.status))}
+  let response;try{response=await fetch(BASE+path,{method,headers:h,body,cache:'no-store',credentials:'omit'})}catch{let e=Error('Connexion au serveur indisponible. Réessaie sans effacer ta session.');e.network=true;throw e}
+  if(!response.ok){let detail;try{detail=await response.json()}catch{}let e=Error(detail?.message||detail?.msg||detail?.error_description||('Erreur serveur '+response.status));e.status=response.status;e.code=detail?.code||detail?.error_code;throw e}
   if(raw)return response.blob();if(response.status===204)return null;const t=await response.text();return t?JSON.parse(t):null;
  }
- async function verify(role){const s=session(role);if(!s?.access_token)throw Error('Connexion requise.');try{let user=await request('/auth/v1/user',{role});let members=await request('/rest/v1/valloi_members?select=user_id,role&user_id=eq.'+encodeURIComponent(user.id),{role});if(members?.length!==1||members[0].role!==role)throw Error('Ce compte n’a pas les droits requis.');return user}catch(e){clear(role);throw e}}
- async function login(role,email,password){clear(role);let s=await request('/auth/v1/token?grant_type=password',{method:'POST',body:{email,password}});if(!s?.access_token)throw Error('Connexion refusée.');sessionStorage.setItem(slot(role),JSON.stringify({access_token:s.access_token}));return verify(role)}
+ function tokenValid(s){return !!s?.access_token&&expiry(s)>Math.floor(Date.now()/1000)+75}
+ async function refresh(role,force=false,failedToken=null){
+  if(pending[role])return pending[role];
+  async function run(){let s=session(role);if(!s?.access_token)throw Error('Connexion requise.');if(tokenValid(s)&&(!force||(failedToken&&s.access_token!==failedToken)))return s;
+   if(!s.refresh_token){if(!force&&expiry(s)>Math.floor(Date.now()/1000))return s;clear(role);throw Error('Ancienne session expirée. Connecte-toi une dernière fois.')}
+   let remember=remembered(role),old=s.refresh_token;
+   try{let next=await transport('/auth/v1/token?grant_type=refresh_token',{method:'POST',body:{refresh_token:old}});let current=session(role);if(!current||current.refresh_token!==old){if(current&&tokenValid(current))return current;throw Error('La session a changé.')}return persist(role,next,remember)}
+   catch(e){let latest=session(role);if(latest?.refresh_token&&latest.refresh_token!==old&&tokenValid(latest))return latest;if(!e.network&&(e.status===400||e.status===401)&&latest?.refresh_token===old){clear(role);throw Error('Session expirée ou révoquée. Reconnecte-toi.')}throw e}
+  }
+  let job=typeof navigator!=='undefined'&&navigator.locks?.request?navigator.locks.request('valloi-auth-'+role,run):run();
+  pending[role]=Promise.resolve(job).finally(()=>{delete pending[role]});return pending[role];
+ }
+ async function request(path,{role,method='GET',body,headers={},token,raw=false}={}){
+  let access=token;if(role&&!access){let s=session(role);if(!s)throw Error('Connexion requise.');access=(await refresh(role)).access_token}
+  try{return await transport(path,{method,body,headers,token:access,raw})}
+  catch(e){if(role&&e.status===401){let next=await refresh(role,true,access);return transport(path,{method,body,headers,token:next.access_token,raw})}throw e}
+ }
+ async function verify(role){if(!session(role)?.access_token)throw Error('Connexion requise.');let user=await request('/auth/v1/user',{role});let members=await request('/rest/v1/valloi_members?select=user_id,role&user_id=eq.'+encodeURIComponent(user.id),{role});if(members?.length!==1||members[0].role!==role){clear(role);throw Error('Ce compte n’a pas les droits requis.')}return user}
+ async function login(role,email,password,remember=true){clear(role);let s=await transport('/auth/v1/token?grant_type=password',{method:'POST',body:{email,password}});persist(role,s,remember);return verify(role)}
  async function logout(role){try{if(session(role))await request('/auth/v1/logout?scope=local',{role,method:'POST'})}finally{clear(role)}}
  function table(role,name,query='',method='GET',body){return request('/rest/v1/'+name+'?'+query,{role,method,body,headers:{Prefer:'return=representation'}})}
  const path=p=>p.split('/').map(encodeURIComponent).join('/');
