@@ -21,5 +21,7 @@ window.ValloiBackend=(()=>{
  async function download(role,p){if(!/^media\/[a-f0-9-]+\.[a-z0-9]{1,8}$/.test(p))throw Error('Chemin invalide.');return request('/storage/v1/object/authenticated/'+BUCKET+'/'+path(p),{role,raw:true})}
  async function remove(p){await verify('admin');return request('/storage/v1/object/'+BUCKET+'/'+path(p),{role:'admin',method:'DELETE'})}
  function surprises(role){return table(role,'valloi_surprises','select=*&order=day.asc,created_at.desc')}
- return {session,verify,login,logout,clear,table,upload,download,remove,surprises};
+ async function serverDay(role){const n=await request('/rest/v1/rpc/valloi_server_day',{role,method:'POST',body:{}});if(!Number.isInteger(n)||n<0||n>25)throw Error('Date serveur indisponible');return n}
+ async function changePassword(role,password){await verify(role);return request('/auth/v1/user',{role,method:'PUT',body:{password}})}
+ return {session,verify,login,logout,clear,table,upload,download,remove,surprises,serverDay,changePassword};
 })();
