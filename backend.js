@@ -55,5 +55,5 @@ window.ValloiBackend=(()=>{
  function surprises(role){return table(role,'valloi_surprises','select=*&order=day.asc,created_at.desc')}
  async function serverDay(role){const n=await request('/rest/v1/rpc/valloi_server_day',{role,method:'POST',body:{}});if(!Number.isInteger(n)||n<0||n>25)throw Error('Date serveur indisponible');return n}
  async function changePassword(role,password){await verify(role);return request('/auth/v1/user',{role,method:'PUT',body:{password}})}
- return {session,verify,login,loginPrivate,logout,clear,table,upload,download,remove,surprises,serverDay,changePassword};
+ return {session,remembered,verify,login,loginPrivate,logout,clear,table,upload,download,remove,surprises,serverDay,changePassword};
 })();
