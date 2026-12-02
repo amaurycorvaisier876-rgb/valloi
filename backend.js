@@ -36,6 +36,16 @@ window.ValloiBackend=(()=>{
  }
  async function verify(role){if(!session(role)?.access_token)throw Error('Connexion requise.');let user=await request('/auth/v1/user',{role});let members=await request('/rest/v1/valloi_members?select=user_id,role&user_id=eq.'+encodeURIComponent(user.id),{role});if(members?.length!==1||members[0].role!==role){clear(role);throw Error('Ce compte n’a pas les droits requis.')}return user}
  async function login(role,email,password,remember=true){clear(role);let s=await transport('/auth/v1/token?grant_type=password',{method:'POST',body:{email,password}});persist(role,s,remember);return verify(role)}
+ async function loginPrivate(email,password,remember=true){
+ const s=await transport('/auth/v1/token?grant_type=password',{method:'POST',body:{email,password}});
+ if(!s?.access_token||!s?.refresh_token)throw Error('Session incomplète.');
+ const user=await transport('/auth/v1/user',{token:s.access_token});
+ if(!user?.id)throw Error('Compte non reconnu.');
+ const rows=await transport('/rest/v1/valloi_members?select=user_id,role&user_id=eq.'+encodeURIComponent(user.id),{token:s.access_token});
+ const role=rows?.length===1&&rows[0].user_id===user.id?rows[0].role:null;
+ if(!['admin','player'].includes(role)){try{await transport('/auth/v1/logout?scope=local',{method:'POST',token:s.access_token})}catch{}throw Error('Ce compte n’est pas autorisé dans Valloi.')}
+ persist(role,s,remember);return {role,user};
+ }
  async function logout(role){try{if(session(role))await request('/auth/v1/logout?scope=local',{role,method:'POST'})}finally{clear(role)}}
  function table(role,name,query='',method='GET',body){return request('/rest/v1/'+name+'?'+query,{role,method,body,headers:{Prefer:'return=representation'}})}
  const path=p=>p.split('/').map(encodeURIComponent).join('/');
@@ -45,5 +55,5 @@ window.ValloiBackend=(()=>{
  function surprises(role){return table(role,'valloi_surprises','select=*&order=day.asc,created_at.desc')}
  async function serverDay(role){const n=await request('/rest/v1/rpc/valloi_server_day',{role,method:'POST',body:{}});if(!Number.isInteger(n)||n<0||n>25)throw Error('Date serveur indisponible');return n}
  async function changePassword(role,password){await verify(role);return request('/auth/v1/user',{role,method:'PUT',body:{password}})}
- return {session,verify,login,logout,clear,table,upload,download,remove,surprises,serverDay,changePassword};
+ return {session,verify,login,loginPrivate,logout,clear,table,upload,download,remove,surprises,serverDay,changePassword};
 })();
