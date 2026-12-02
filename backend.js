@@ -5,11 +5,11 @@ window.ValloiBackend=(()=>{
  const slot=role=>'valloi.'+role+'.session.v2', oldSlot=role=>'valloi.'+role+'.session.v1';
  const pending={},memory={};
  function read(store,key){try{return JSON.parse(store.getItem(key)||'null')}catch{return null}}
- function session(role){if(!role)return null;return read(localStorage,slot(role))||read(sessionStorage,slot(role))||memory[role]||read(sessionStorage,oldSlot(role))}
+ function session(role){if(!role)return null;return read(localStorage,slot(role))||read(sessionStorage,slot(role))||read(sessionStorage,oldSlot(role))||memory[role]||null}
  function remembered(role){return !!read(localStorage,slot(role))}
  function clear(role){delete memory[role];for(let store of [localStorage,sessionStorage])for(let key of [slot(role),oldSlot(role)])try{store.removeItem(key)}catch{}}
  function expiry(s){if(Number.isFinite(s.expires_at))return s.expires_at;try{let part=s.access_token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/');return JSON.parse(atob(part)).exp||0}catch{return 0}}
- function persist(role,s,remember){let safe={access_token:s.access_token,refresh_token:s.refresh_token,expires_at:s.expires_at||Math.floor(Date.now()/1000)+(s.expires_in||3600)};if(!safe.access_token||!safe.refresh_token)throw Error('Session incomplète.');memory[role]=safe;let target=remember?localStorage:sessionStorage,other=remember?sessionStorage:localStorage;try{target.setItem(slot(role),JSON.stringify(safe));other.removeItem(slot(role));sessionStorage.removeItem(oldSlot(role))}catch{try{sessionStorage.setItem(slot(role),JSON.stringify(safe))}catch{}}return safe}
+ function persist(role,s,remember){let safe={access_token:s.access_token,refresh_token:s.refresh_token,expires_at:s.expires_at||Math.floor(Date.now()/1000)+(s.expires_in||3600)};if(!safe.access_token||!safe.refresh_token)throw Error('Session incomplète.');let target=remember?localStorage:sessionStorage,other=remember?sessionStorage:localStorage;try{target.setItem(slot(role),JSON.stringify(safe));delete memory[role];other.removeItem(slot(role));sessionStorage.removeItem(oldSlot(role))}catch{try{sessionStorage.setItem(slot(role),JSON.stringify(safe));delete memory[role]}catch{memory[role]=safe}}return safe}
  async function transport(path,{method='GET',body,headers={},token,raw=false}={}){
   const h={apikey:KEY,...headers};if(token)h.Authorization='Bearer '+token;
   if(body!==undefined&&!(body instanceof Blob)){h['Content-Type']='application/json';body=JSON.stringify(body)}
