@@ -27,4 +27,4 @@ function m18Craft(s,id){let row=M18_CRAFT.find(r=>r[0]===id);if(!row||!catalogDa
 function m18JewId(kind,metal,gem){return 'j18_'+kind+'_'+metal+'_'+gem}
 function m18JewData(id){if(typeof id!=='string'||!id.startsWith('j18_'))return null;let [,kind,metal,gem]=id.split('_');if(!M18_JEWELS.some(x=>x[0]===kind)||!M18_METALS.includes(metal)||!M18_GEMS.includes(gem))return null;return {id,kind,name:ITEMS[id]?.[0]||id,price:ITEMS[id]?.[2]||0,color:M18_RES.find(x=>x[0]===gem)[4],metal}}
 function m18JewCraft(s,kind,metal,gem){let id=m18JewId(kind,metal,gem);if(!m18JewData(id)||config('construction','jewel18_'+kind).enabled===false||!m18Consume(s,[[metal,1],[gem,1]]))return false;addItem(s,id);skillGain(s,'artisanat');return true}
-function m18Auto(s){let b=s.c17Business;if(!b?.auto||Math.floor(s.minutes/60)===s.mine18AutoAt)return 0;let hour=Math.floor(s.minutes/60);s.mine18AutoAt=hour;return c17StandSell(s,1)}
+function m18Auto(s){let b=s.c17Business;if(!b?.auto||Math.floor(s.minutes/60)===s.mine18AutoAt)return 0;let hour=Math.floor(s.minutes/60);s.mine18AutoAt=hour;let before=s.minutes,earned=c17StandSell(s,1);s.minutes=before;return earned}
