@@ -2,7 +2,7 @@
 /* Valloi 0.12.0 — agrandissements modulaires, jardin et moments dans le monde. */
 const EXT12_ROOMS=['extension1','extension2','extension3','extension4'];
 function ext12RoomCost(key){return key==='extension1'?55:key==='extension2'?75:key==='extension3'?95:110}
-const EXT12_GARDEN=[['bench','Banc de jardin',12],['lampTall','Lanternes',15],['rosePot','Rosier décoratif',16],['snowTree','Petit sapin',18],['path','Dalles de jardin',8],['winterLamp','Lanterne alpine',16],['snowman','Bonhomme décoratif',13],['fence','Clôture en bois',14]];
+const EXT12_GARDEN=[['bench','Banc de jardin',12],['lampTall','Lanternes',15],['rosePot','Rosier décoratif',16],['snowTree','Petit sapin',18],['path','Dalles de jardin',8],['winterLamp','Lanterne alpine',16],['snowman','Bonhomme décoratif',13],['fence','Clôture en bois',14],['glowFountain','Fontaine lumineuse',45],['crystalLamp','Lampe en cristal',22],['amethystDecor','Décoration d’améthyste',21]];
 function ext12Migrate(s){s.extraRooms=Array.isArray(s.extraRooms)?[...new Set(s.extraRooms.filter(k=>EXT12_ROOMS.includes(k)))]:[];s.gardenFeatures=Array.isArray(s.gardenFeatures)?Array.from({length:4},(_,i)=>EXT12_GARDEN.some(v=>v[0]===s.gardenFeatures[i])?s.gardenFeatures[i]:null):Array(4).fill(null);return s}
 function ext12Unlocked(key){return !EXT12_ROOMS.includes(key)||state?.extraRooms?.includes(key)}
 function ext12Build(key){if(!state||!EXT12_ROOMS.includes(key)||ext12Unlocked(key))return;let cost=buildCost(key,ext12RoomCost(key));if(state.coins<cost)return toast('Cœurs insuffisants.');if(!confirm('Agrandir la maison avec '+ROOM_NAMES[key]+' pour '+cost+' Cœurs ?'))return;ext12Migrate(state);state.coins-=cost;state.extraRooms.push(key);skillGain(state,'construction');commitLife();houseDoors()}
