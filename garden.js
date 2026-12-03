@@ -18,7 +18,7 @@ function seedBuy(s,id){let p=cropData(id);if(!p?.enabled||s.coins<p.seed)return 
 function gardenPlant(s,i,id){let p=s.garden[i],c=cropData(id);if(!p?.tilled||p.crop||!c?.enabled||!(s.seeds[id]>0))return false;s.seeds[id]--;Object.assign(p,{crop:id,planted:s.minutes,watered:null,duration:c.duration});return true}
 function gardenWater(s,i){let p=s.garden[i];if(!p?.crop||p.watered!==null||!toolUse(s,'arrosoir'))return false;p.watered=s.minutes;return true}
 function gardenGrowth(s,i){let p=s.garden[i];return !p?.crop||p.watered===null?0:Math.max(0,Math.min(1,(s.minutes-p.watered)/p.duration))}
-function gardenHarvest(s,i){let p=s.garden[i];if(!p?.crop||gardenGrowth(s,i)<1)return false;addItem(s,p.crop,2);s.garden[i]={tilled:true,crop:null,planted:0,watered:null,duration:90};skillGain(s,'jardinage');s.xp+=3;return true}
+function gardenHarvest(s,i){let p=s.garden[i];if(!p?.crop||gardenGrowth(s,i)<1)return false;addItem(s,p.crop,2);s.garden[i]={tilled:true,crop:null,planted:0,watered:null,duration:90};skillGain(s,'jardinage');s.c17Jobs.gardener=(s.c17Jobs.gardener||0)+1;s.xp+=3;return true}
 function harvestResource(s,node){let [id,,,tool]=node,p=materialData(id),day=Math.floor(s.minutes/1440);if(!p?.enabled||s.resourceDays[id]===day||!toolUse(s,tool))return false;s.resourceDays[id]=day;addItem(s,id,p.amount);skillGain(s,'exploration');return true}
 function gardenSell(s,id){let p=cropData(id)||materialData(id);if(!p||!takeItem(s,id))return false;s.coins+=p.price;c17Ledger(s,'Récolte vendue · '+itemName(id),p.price);return true}
 function gardenSoup(s){if(!['carotte','patate'].every(id=>s.inv[id]>=1))return false;takeItem(s,'carotte');takeItem(s,'patate');addItem(s,'soupeJardin',2);skillGain(s,'cuisine');return true}
