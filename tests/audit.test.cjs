@@ -48,6 +48,41 @@ test('all inline scripts parse and every referenced local JavaScript module exis
   assert.match(fs.readFileSync(`${repo}/admin/index.html`, 'utf8'), /Administration · 0\.27\.0/);
 });
 
+test('day 4 puzzle geometry preserves the full source image in 3x3, 4x4 and 5x5 grids', () => {
+  const context = { Math };
+  vm.createContext(context);
+  vm.runInContext(extractFunction(html, 'puzzlePieceRect') + '\n' + extractFunction(html, 'puzzleBoardSize'), context);
+  const width = 1152, height = 2048;
+  for (const n of [3, 4, 5]) {
+    const rects = Array.from({ length: n * n }, (_, tile) => context.puzzlePieceRect(width, height, n, tile));
+    assert.equal(rects.length, n * n);
+    assert.ok(Math.abs(rects.reduce((sum, r) => sum + r.sw * r.sh, 0) - width * height) < 1e-6);
+    for (const r of rects) {
+      assert.ok(r.sx >= 0 && r.sy >= 0 && r.sx + r.sw <= width && r.sy + r.sh <= height);
+      assert.ok(Math.abs(r.sw / r.sh - width / height) < 1e-12);
+    }
+    const board = context.puzzleBoardSize(width, height, 320, 430);
+    assert.ok(board.width <= 320 && board.height <= 430);
+    assert.ok(Math.abs(board.width / board.height - width / height) < 1e-12);
+  }
+  assert.match(html, /c\.width=width;c\.height=height;let g=c\.getContext\('2d'\);g\.drawImage\(img,0,0,width,height\)/);
+  assert.match(html, /PUZZLE_REWARDS=\[0,25,35,45\]/);
+});
+
+test('day 4 rewards remain cumulative and unique across difficulties', () => {
+  const context = { PUZZLE_REWARDS: [0, 25, 35, 45], countStars: s => { s.stars = Number(s.day4Best > 0); } };
+  vm.createContext(context);
+  vm.runInContext(extractFunction(html, 'puzzleReward'), context);
+  const save = { coins: 10, day4Best: 0, stars: 0 };
+  assert.equal(context.puzzleReward(save, 1), 25);
+  assert.equal(context.puzzleReward(save, 1), 0);
+  assert.equal(context.puzzleReward(save, 2), 10);
+  assert.equal(context.puzzleReward(save, 3), 10);
+  assert.equal(save.coins, 55);
+  assert.equal(save.day4Best, 3);
+  assert.equal(save.stars, 1);
+});
+
 test('calendar unlock uses Europe/Paris wall time at both sides of local midnight', () => {
   const availableDay = extractFunction(html, 'availableDay');
   const context = { LAB_MODE: false, testAuthorized: false, serverDay: null, Intl };
