@@ -1,0 +1,102 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const { repo, loadModule } = require('./helpers/module-harness.cjs');
+
+const html = fs.readFileSync(`${repo}/index.html`, 'utf8');
+
+function extractFunction(source, name) {
+  const start = source.indexOf(`function ${name}(`);
+  assert.notEqual(start, -1, `${name} exists`);
+  const open = source.indexOf('{', start);
+  let depth = 0, quote = null, escaped = false;
+  for (let i = open; i < source.length; i++) {
+    const c = source[i];
+    if (quote) {
+      if (escaped) escaped = false;
+      else if (c === '\\') escaped = true;
+      else if (c === quote) quote = null;
+      continue;
+    }
+    if (c === '"' || c === "'" || c === '`') { quote = c; continue; }
+    if (c === '{') depth++;
+    else if (c === '}' && --depth === 0) return source.slice(start, i + 1);
+  }
+  throw new Error(`Could not extract ${name}`);
+}
+
+test('all inline scripts parse and every referenced local JavaScript module exists', () => {
+  for (const [i, source] of [...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/gi)].entries()) {
+    if (source[1].trim()) assert.doesNotThrow(() => new vm.Script(source[1]), `inline script ${i + 1}`);
+  }
+  const paths = [...html.matchAll(/<script\s+src="([^"]+)"/g)].map(m => m[1]);
+  assert.equal(new Set(paths).size, paths.length, 'script tags are unique');
+  for (const src of paths) {
+    const pathname = src.split('?')[0];
+    assert.ok(!/^https?:/.test(pathname), `unexpected remote script ${src}`);
+    assert.ok(fs.existsSync(`${repo}/${pathname}`), `missing script ${pathname}`);
+  }
+  for (const day of [19, 20, 21, 22, 23, 24, 25]) {
+    assert.ok(paths.some(src => src.startsWith(({19:'archery19',20:'music20',21:'fantasy21',22:'fair22',23:'forest23',24:'christmas24',25:'finale25'})[day] + '.js?')),
+      `day ${day} module is loaded by the game`);
+  }
+  assert.match(html, /version 0\.27\.0/);
+  assert.match(html, /mode19\.js\?v=0270/);
+  assert.match(html, /archery19\.js\?v=0270/);
+  assert.match(fs.readFileSync(`${repo}/admin/index.html`, 'utf8'), /Administration · 0\.27\.0/);
+});
+
+test('calendar unlock uses Europe/Paris wall time at both sides of local midnight', () => {
+  const availableDay = extractFunction(html, 'availableDay');
+  const context = { LAB_MODE: false, testAuthorized: false, serverDay: null, Intl };
+  vm.createContext(context);
+  vm.runInContext(availableDay, context);
+  const day = context.availableDay;
+  assert.equal(day(new Date('2026-12-18T22:59:00Z')), 18);
+  assert.equal(day(new Date('2026-12-18T23:00:00Z')), 19);
+  assert.equal(day(new Date('2026-12-24T22:59:00Z')), 24);
+  assert.equal(day(new Date('2026-12-24T23:00:00Z')), 25);
+  assert.equal(day(new Date('2026-11-30T22:59:00Z')), 0);
+});
+
+test('version 0.19 wardrobe has 100 catalog entries and renders all four directions', () => {
+  const { window } = loadModule('mode19.js');
+  const core = window.mode19Core;
+  const catalog = core.catalog();
+  assert.equal(catalog.length, 100);
+  assert.equal(new Set(catalog.map(x => x.id)).size, 100);
+  const calls = [];
+  const ctx = new Proxy({}, { get: (_, key) => (...args) => calls.push([key, ...args]) });
+  let width = 180, height = 240, resizes = 0;
+  const canvas = {
+    get width() { return width; }, set width(value) { width = value; resizes++; },
+    get height() { return height; }, set height(value) { height = value; resizes++; },
+    getContext: () => ctx,
+  };
+  for (const direction of [0, 1, 2, 3]) {
+    const before = calls.length;
+    assert.doesNotThrow(() => core.draw(canvas, { top: catalog[0].id, bottom: catalog[10].id, shoes: catalog[70].id }, direction));
+    assert.ok(calls.length - before > 20, `direction ${direction} drew the garment and character`);
+  }
+  assert.equal(canvas.width, 180);
+  assert.equal(canvas.height, 240);
+  assert.equal(resizes, 0, 'steady-state drawing does not reset the canvas');
+  const source = fs.readFileSync(`${repo}/mode19.js`, 'utf8');
+  assert.match(source, /prefs\?\.animations!==false/);
+  assert.match(source, /document\.hidden/);
+});
+
+test('private character and personal media remain opt-in and are not shipped in the public tree', () => {
+  const backend = fs.readFileSync(`${repo}/backend.js`, 'utf8');
+  const runtime = fs.readFileSync(`${repo}/runtime.js`, 'utf8');
+  assert.match(backend, /credentials:'omit'/);
+  assert.match(backend, /valloi-private/);
+  assert.doesNotMatch(backend, /service_role|SUPABASE_SERVICE_ROLE_KEY/i);
+  assert.match(runtime, /p\.enabled===true/);
+  assert.match(runtime, /!PERSONAL_MODE/);
+  assert.match(fs.readFileSync(`${repo}/admin/index.html`, 'utf8'), /content="default-src 'self'/);
+  for (const file of fs.readdirSync(repo)) {
+    assert.ok(!/\.(mp3|wav|mp4|mov|webm)$/i.test(file), `personal media is not bundled: ${file}`);
+  }
+});
