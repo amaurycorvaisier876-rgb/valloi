@@ -96,3 +96,75 @@ test('server calendar values are range checked', async () => {
   await invalid.api.loginPrivate('synthetic-player', 'synthetic-only');
   await assert.rejects(invalid.api.serverDay('player'), /Date serveur indisponible/);
 });
+
+test('Google OAuth uses PKCE and only stores a session for an assigned Valloi role', async () => {
+  const localStorage = new Storage(), sessionStorage = new Storage(), calls = [];
+  const user = { id: '00000000-0000-4000-8000-000000000002', app_metadata: { providers: ['google'] } };
+  const response = (status, payload) => ({
+    ok: status >= 200 && status < 300, status,
+    async json() { return payload; },
+    async text() { return payload == null ? '' : JSON.stringify(payload); },
+    async blob() { return new Blob(); },
+  });
+  const fetch = async (url, options = {}) => {
+    calls.push({ url: String(url), options });
+    const path = new URL(url).pathname;
+    if (path === '/auth/v1/token' && new URL(url).searchParams.get('grant_type') === 'pkce') {
+      assert.equal(JSON.parse(options.body).auth_code, 'synthetic-google-code');
+      assert.ok(JSON.parse(options.body).code_verifier);
+      return response(200, { access_token: 'google-player-token', refresh_token: 'google-refresh-token', expires_in: 3600 });
+    }
+    if (path === '/auth/v1/user') return response(200, user);
+    if (path === '/rest/v1/valloi_members') return response(200, [{ user_id: user.id, role: 'player' }]);
+    return response(404, { message: 'unexpected synthetic route' });
+  };
+  const location = {
+    origin: 'https://example.test', pathname: '/valloi/', href: 'https://example.test/valloi/?connexion=1',
+    assign(value) { this.href = value; },
+  };
+  const window = {};
+  const context = { window, fetch, localStorage, sessionStorage, navigator: {}, Blob, crypto: require('node:crypto').webcrypto, URL, Date, Math, atob, btoa, TextEncoder, location };
+  vm.createContext(context);
+  vm.runInContext(source, context, { filename: 'backend.js' });
+
+  await window.ValloiBackend.loginGoogle(location.href, true);
+  const authorize = new URL(location.href);
+  assert.equal(authorize.searchParams.get('provider'), 'google');
+  assert.equal(authorize.searchParams.get('code_challenge_method'), 's256');
+  assert.ok(authorize.searchParams.get('code_challenge'));
+  assert.equal(sessionStorage.keys().includes('valloi.google.pkce.v1'), true);
+
+  location.href = 'https://example.test/valloi/?code=synthetic-google-code';
+  const result = await window.ValloiBackend.completeGoogleLogin('synthetic-google-code');
+  assert.equal(result.role, 'player');
+  assert.equal(window.ValloiBackend.session('player').access_token, 'google-player-token');
+  assert.equal(window.ValloiBackend.session('admin'), null);
+  assert.equal(sessionStorage.keys().includes('valloi.google.pkce.v1'), false);
+  assert.ok(calls.every(call => call.options.credentials === 'omit'));
+});
+
+test('Google identity without an assigned role is rejected and discarded', async () => {
+  const localStorage = new Storage(), sessionStorage = new Storage();
+  const user = { id: '00000000-0000-4000-8000-000000000003', app_metadata: { providers: ['google'] } };
+  const calls = [];
+  const response = (status, payload) => ({ ok: status >= 200 && status < 300, status, async json() { return payload; }, async text() { return payload == null ? '' : JSON.stringify(payload); }, async blob() { return new Blob(); } });
+  const fetch = async (url, options = {}) => {
+    calls.push({ url: String(url), options });
+    const path = new URL(url).pathname;
+    if (path === '/auth/v1/token' && new URL(url).searchParams.get('grant_type') === 'pkce') return response(200, { access_token: 'outsider-token', refresh_token: 'outsider-refresh', expires_in: 3600 });
+    if (path === '/auth/v1/user') return response(200, user);
+    if (path === '/rest/v1/valloi_members') return response(200, []);
+    if (path === '/auth/v1/logout') return response(204, null);
+    return response(404, { message: 'unexpected synthetic route' });
+  };
+  const location = { origin: 'https://example.test', pathname: '/valloi/', href: 'https://example.test/valloi/' };
+  const window = {}, context = { window, fetch, localStorage, sessionStorage, navigator: {}, Blob, crypto: require('node:crypto').webcrypto, URL, Date, Math, atob, btoa, TextEncoder, location };
+  vm.createContext(context);
+  vm.runInContext(source, context, { filename: 'backend.js' });
+  sessionStorage.setItem('valloi.google.pkce.v1', JSON.stringify({ verifier: 'synthetic-verifier', remember: true, redirectTo: location.origin + location.pathname, started: Date.now() }));
+  await assert.rejects(window.ValloiBackend.completeGoogleLogin('synthetic-code'), /pas partie des deux comptes/i);
+  assert.equal(window.ValloiBackend.session('player'), null);
+  assert.equal(window.ValloiBackend.session('admin'), null);
+  assert.equal(localStorage.keys().length, 0);
+  assert.ok(calls.some(call => new URL(call.url).pathname === '/auth/v1/logout'));
+});
