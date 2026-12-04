@@ -21,7 +21,7 @@ const RODS=[['wood','Canne en bois',0,1],['silver','Canne renforcée',35,1.24],[
 const BAITS=[['bread','Miette de pain',2],['worm','Ver de terre',4],['shiny','Leurre scintillant',7]];
 const PET_TYPES=[['cat','Chat',30,'Curieux'],['dog','Chien',40,'Joueur'],['rabbit','Lapin',25,'Doux']];
 const PET_COLORS=[['#d7c2a1','Sable'],['#9b795e','Brun'],['#aab0b9','Gris'],['#e8e4da','Ivoire']];
-const SKILL_KEYS=['cuisine','exploration','amitie','peche','jardinage','artisanat','construction','decoration','sport'];
+const SKILL_KEYS=['cuisine','exploration','amitie','peche','jardinage','artisanat','construction','decoration','sport','musique'];
 const ACHIEVEMENTS=[
  ['firstStar','Première étoile','Gagner une étoile',5,s=>s.stars>=1],
  ['threeStars','Une nuit étoilée','Gagner trois étoiles',8,s=>s.stars>=3],
