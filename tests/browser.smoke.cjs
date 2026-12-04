@@ -144,7 +144,7 @@ async function main() {
     });
     await playerGame.goto(base, { waitUntil: 'load' });
     await playerGame.locator('#loading').waitFor({ state: 'hidden', timeout: 30000 });
-    await playerGame.locator('#continue').click();
+    await playerGame.waitForFunction(() => !document.querySelector('#play')?.hidden, null, { timeout: 10000 });
     await playerGame.locator('#play [data-menu="calendar"]').click();
     await playerGame.locator('.calendar-grid .day').nth(3).click();
     await playerGame.getByRole('button', { name: /Facile · 3 × 3/ }).waitFor({ state: 'visible', timeout: 10000 });
