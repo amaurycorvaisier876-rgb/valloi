@@ -58,6 +58,10 @@ function extractFunction(source, name) {
   throw new Error(`Could not extract ${name}`);
 }
 
+test('published page cache-busts the corrected finale module', () => {
+  assert.match(indexSource, /src=\"finale25\.js\?v=0261\"/);
+});
+
 test('all three deterministic maze seeds are bounded and fully solvable', () => {
   const core = loadCore().window.final25Core;
   for (const seed of [20261225, 20261527, 20261934, 1, 0xffffffff, 42, 20261225 + 6 * 97]) {
