@@ -111,6 +111,75 @@ async function main() {
     assert.equal(puzzleSave.day4Best, 1, 'opening and quitting does not change the existing difficulty reward');
     await puzzlePage.close();
 
+    const playerGame = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    playerGame.on('pageerror', error => errors.push(`day 4 live player: ${error.message}`));
+    let playerPhotoDownloads = 0;
+    await playerGame.addInitScript(() => {
+      localStorage.setItem('valloi.save.v1', JSON.stringify({
+        version: 1, profile: { name: 'Aya synthétique' }, coins: 37, stars: 0, found: [], day4Best: 1,
+      }));
+      localStorage.setItem('valloi.private.route.v1', 'player');
+      localStorage.setItem('valloi.player.session.v2', JSON.stringify({
+        access_token: 'synthetic.player.token', refresh_token: 'synthetic.player.refresh', expires_at: 4102444800,
+      }));
+    });
+    await playerGame.route('https://exqwjrdzitoxoneehxwx.supabase.co/**', async route => {
+      const url = new URL(route.request().url());
+      const respond = (body, contentType = 'application/json') => route.fulfill({ status: 200, contentType, body: typeof body === 'string' ? body : JSON.stringify(body) });
+      if (url.pathname === '/auth/v1/user') return respond({ id: 'synthetic-player' });
+      if (url.pathname === '/rest/v1/valloi_members') return respond([{ user_id: 'synthetic-player', role: 'player' }]);
+      if (url.pathname === '/rest/v1/rpc/valloi_server_day') return respond(4);
+      if (url.pathname === '/rest/v1/valloi_surprises') return respond([{
+        id: 'synthetic-puzzle-for-player', recipient_id: 'synthetic-player', day: 4, kind: 'photo', title: 'Souvenir synthétique',
+        content: { use: 'puzzle', path: 'media/00000000-0000-0000-0000-000000000001.webp' },
+        reveal_at: '2026-12-04T00:00:00+01:00', published: true,
+      }]);
+      if (url.pathname.includes('/storage/v1/object/authenticated/')) {
+        assert.match(route.request().headers().authorization || '', /Bearer synthetic\.player\.token/, 'live puzzle reads the private object with the player session');
+        playerPhotoDownloads++;
+        return respond('<svg xmlns="http://www.w3.org/2000/svg" width="360" height="640"><rect width="360" height="640" fill="#8ac"/></svg>', 'image/svg+xml');
+      }
+      if (url.pathname === '/rest/v1/valloi_settings' || url.pathname === '/rest/v1/valloi_calendar') return respond([]);
+      return respond([]);
+    });
+    await playerGame.goto(base, { waitUntil: 'load' });
+    await playerGame.locator('#loading').waitFor({ state: 'hidden', timeout: 30000 });
+    await playerGame.locator('#continue').click();
+    await playerGame.locator('#play [data-menu="calendar"]').click();
+    await playerGame.locator('.calendar-grid .day').nth(3).click();
+    await playerGame.getByRole('button', { name: /Facile · 3 × 3/ }).waitFor({ state: 'visible', timeout: 10000 });
+    for (const [i, count] of [9, 16, 25].entries()) {
+      await playerGame.getByRole('button', { name: [/Facile · 3 × 3/, /Normal · 4 × 4/, /Difficile · 5 × 5/][i] }).click();
+      const board = playerGame.locator('#panel-content .puzzle-board');
+      await board.waitFor({ state: 'visible', timeout: 10000 });
+      assert.equal(await board.locator('button').count(), count, `real player route shows the private photo puzzle with ${count} pieces`);
+      await playerGame.getByRole('button', { name: 'Quitter' }).click();
+      if (i < 2) {
+        await playerGame.locator('#play [data-menu="calendar"]').click();
+        await playerGame.locator('.calendar-grid .day').nth(3).click();
+        await playerGame.getByRole('button', { name: /Facile · 3 × 3/ }).waitFor({ state: 'visible', timeout: 10000 });
+      }
+    }
+    assert.ok(playerPhotoDownloads >= 1, 'live game retrieves the photo through the authenticated player role');
+    const realRouteSave = await playerGame.evaluate(() => JSON.parse(localStorage.getItem('valloi.save.v1')));
+    assert.equal(realRouteSave.coins, 37, 'quitting the real-route test does not alter Cœurs');
+    assert.equal(realRouteSave.day4Best, 1, 'quitting the real-route test does not alter existing progress');
+    await playerGame.close();
+
+    const noPlayer = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    noPlayer.on('pageerror', error => errors.push(`day 4 no player: ${error.message}`));
+    await noPlayer.addInitScript(() => localStorage.setItem('valloi.save.v1', JSON.stringify({
+      version: 1, profile: { name: 'QA sans compte' }, coins: 12, stars: 0, found: [],
+    })));
+    await noPlayer.goto(base, { waitUntil: 'load' });
+    await noPlayer.locator('#loading').waitFor({ state: 'hidden', timeout: 30000 });
+    await noPlayer.locator('#continue').click();
+    await noPlayer.locator('#play [data-menu="calendar"]').click();
+    await noPlayer.locator('.calendar-grid .day').nth(3).click();
+    await noPlayer.getByText('Connecte-toi au compte joueuse d’Aya pour ouvrir ce puzzle avec sa photographie privée.', { exact: true }).waitFor({ state: 'visible', timeout: 10000 });
+    assert.equal(await noPlayer.locator('#panel-content .puzzle-board').count(), 0, 'live game never substitutes neutral artwork when private photo access is missing');
+    await noPlayer.close();
+
     assert.deepEqual(errors, [], `browser reported errors: ${errors.join(' | ')}`);
   } finally {
     await browser?.close();
