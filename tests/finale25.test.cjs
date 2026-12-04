@@ -9,6 +9,7 @@ const finaleSource = fs.readFileSync(path.join(repo, 'finale25.js'), 'utf8');
 const indexSource = fs.readFileSync(path.join(repo, 'index.html'), 'utf8');
 
 function loadCore() {
+  const listeners = new Map();
   const context = {
     console,
     URL,
@@ -23,7 +24,8 @@ function loadCore() {
       createElement: tag => ({ tagName: tag.toUpperCase(), id: '', textContent: '' }),
       head: { append() {} },
     },
-    window: { addEventListener() {} },
+    window: { addEventListener(name, callback) { listeners.set(name, callback); }, fire(name) { listeners.get(name)?.(); } },
+    commitLife() {},
     addItem(target, id) { target.items ||= []; target.items.push(id); },
     normalizeLook(look) { return { ...look }; },
     countStars(target) {
@@ -95,6 +97,15 @@ test('completion rewards, experience, items, star and all-stars bonus are idempo
   assert.equal(player.coins, 157);
   assert.equal(player.xp, 52);
   assert.equal(player.items.filter(id => id === 'christmasTrophy').length, 1);
+});
+
+
+test('closing or pausing repeatedly stops finale timers without throwing', () => {
+  const ctx = loadCore();
+  assert.doesNotThrow(() => ctx.window.final25Stop());
+  assert.doesNotThrow(() => ctx.window.final25Stop());
+  assert.doesNotThrow(() => ctx.window.fire('pagehide'));
+  assert.doesNotThrow(() => ctx.window.fire('beforeunload'));
 });
 
 test('private finale rows require published state, supported use and server reveal time', () => {
