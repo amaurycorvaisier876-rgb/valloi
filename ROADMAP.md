@@ -59,6 +59,6 @@ Cette liste conserve les demandes des versions précédentes. « Présent en par
 ## État de vérification 0.27.0
 
 - Confirmé par code et tests automatisés : catalogue vestimentaire 0.19 de 100 entrées, chemins de dessin face/profil gauche/dos/profil droit, mécanismes synthétiques de connexion admin/joueuse, dates du calendrier à minuit Europe/Paris, simulations des niveaux des Jours 19 à 24, récompenses uniques et migration synthétique du Jour 25.
-- En attente du workflow GitHub Actions : smoke tests Chromium à ordinateur et téléphone sur une sauvegarde synthétique isolée.
+- Vérifié dans GitHub Actions : smoke tests Chromium à ordinateur et téléphone, calendrier et reprise d’une sauvegarde synthétique réussis.
 - Non vérifié dans ce travail : appareils physiques, interactions réelles sur Quest 2, création de comptes de test Supabase, accès croisé authentifié à des données appartenant à un autre compte, rendu visuel photographique de chaque vêtement et l’ensemble des actions des Jours 1 à 18.
 - Les alertes Supabase sur les politiques permissives multiples sont des avertissements de performance dans le schéma actuel : les règles distinctes séparent des rôles et modes différents. Elles n’ont pas été modifiées. L’option de protection contre les mots de passe compromis est désactivée et reste un réglage à examiner dans le tableau de bord Supabase.
