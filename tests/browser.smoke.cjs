@@ -59,6 +59,58 @@ async function main() {
       assert.equal(await page.locator('#continue').isEnabled(), true, 'save survives reload');
       await page.close();
     }
+    const puzzlePage = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    puzzlePage.on('pageerror', error => errors.push(`day 4 puzzle: ${error.message}`));
+    await puzzlePage.addInitScript(() => {
+      localStorage.setItem('valloi.test.save.v1', JSON.stringify({
+        version: 1,
+        profile: { name: 'QA synthétique', skin: '#d9ad85', hair: '#6d453a', coat: '#782f40' },
+        coins: 91, stars: 5, found: [], day4Best: 1,
+      }));
+      localStorage.setItem('valloi.admin.session.v2', JSON.stringify({
+        access_token: 'synthetic.test.token', refresh_token: 'synthetic.refresh', expires_at: 4102444800,
+      }));
+    });
+    await puzzlePage.route('https://exqwjrdzitoxoneehxwx.supabase.co/**', async route => {
+      const url = new URL(route.request().url());
+      const respond = (body, contentType = 'application/json') => route.fulfill({ status: 200, contentType, body: typeof body === 'string' ? body : JSON.stringify(body) });
+      if (url.pathname === '/auth/v1/user') return respond({ id: 'synthetic-admin' });
+      if (url.pathname === '/rest/v1/valloi_members') return respond([{ user_id: 'synthetic-admin', role: 'admin' }]);
+      if (url.pathname === '/rest/v1/valloi_surprises') return respond([{
+        id: 'synthetic-puzzle', recipient_id: 'synthetic-player', day: 4, kind: 'photo', title: 'Image synthétique',
+        content: { use: 'puzzle', path: 'media/00000000-0000-0000-0000-000000000001.webp' },
+        reveal_at: '2026-12-04T00:00:00+01:00', published: true,
+      }]);
+      if (url.pathname.includes('/storage/v1/object/authenticated/')) return respond(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="360" height="640"><rect width="360" height="640" fill="#8ac"/><path d="M0 400L180 180 360 400V640H0" fill="#345"/></svg>',
+        'image/svg+xml',
+      );
+      if (url.pathname === '/rest/v1/valloi_settings') return respond([]);
+      if (url.pathname === '/rest/v1/valloi_calendar') return respond([]);
+      return respond([]);
+    });
+    await puzzlePage.goto(base + '?laboratoire=1&day=4', { waitUntil: 'load' });
+    await puzzlePage.locator('#loading').waitFor({ state: 'hidden', timeout: 30000 });
+    const expected = [/Facile/, /Normal/, /Difficile/];
+    for (const [i, count] of [9, 16, 25].entries()) {
+      await puzzlePage.getByRole('button', { name: expected[i] }).click();
+      const board = puzzlePage.locator('#panel-content .puzzle-board');
+      await board.waitFor({ state: 'visible', timeout: 10000 });
+      assert.equal(await board.locator('button').count(), count, `day 4 difficulty ${i + 1} has ${count} pieces`);
+      const boardRatio = await board.evaluate(el => {
+        const rect = el.getBoundingClientRect();
+        return rect.width / rect.height;
+      });
+      assert.ok(Math.abs(boardRatio - 360 / 640) < 0.02, 'synthetic portrait image remains uncropped');
+      await puzzlePage.getByRole('button', { name: 'Quitter' }).click();
+      if (i < 2) await puzzlePage.reload({ waitUntil: 'load' });
+      if (i < 2) await puzzlePage.locator('#loading').waitFor({ state: 'hidden', timeout: 30000 });
+    }
+    const puzzleSave = await puzzlePage.evaluate(() => JSON.parse(localStorage.getItem('valloi.test.save.v1')));
+    assert.equal(puzzleSave.coins, 91, 'opening and quitting a puzzle does not change virtual currency');
+    assert.equal(puzzleSave.day4Best, 1, 'opening and quitting does not change the existing difficulty reward');
+    await puzzlePage.close();
+
     assert.deepEqual(errors, [], `browser reported errors: ${errors.join(' | ')}`);
   } finally {
     await browser?.close();
