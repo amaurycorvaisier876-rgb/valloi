@@ -118,7 +118,6 @@ async function main() {
       localStorage.setItem('valloi.save.v1', JSON.stringify({
         version: 1, profile: { name: 'Aya synthétique' }, coins: 37, stars: 0, found: [], day4Best: 1,
       }));
-      localStorage.setItem('valloi.private.route.v1', 'player');
       localStorage.setItem('valloi.player.session.v2', JSON.stringify({
         access_token: 'synthetic.player.token', refresh_token: 'synthetic.player.refresh', expires_at: 4102444800,
       }));
@@ -142,9 +141,10 @@ async function main() {
       if (url.pathname === '/rest/v1/valloi_settings' || url.pathname === '/rest/v1/valloi_calendar') return respond([]);
       return respond([]);
     });
-    await playerGame.goto(base, { waitUntil: 'load' });
+    await playerGame.goto(base + '?connexion=1', { waitUntil: 'load' });
     await playerGame.locator('#loading').waitFor({ state: 'hidden', timeout: 30000 });
     await playerGame.waitForFunction(() => !document.querySelector('#play')?.hidden, null, { timeout: 10000 });
+    assert.equal(await playerGame.locator('#modal').isVisible(), false, 'existing player session skips the second-login form even on the legacy connection URL');
     const liveBeforePuzzle = await playerGame.evaluate(() => JSON.parse(localStorage.getItem('valloi.save.v1')));
     await playerGame.locator('#play [data-menu="calendar"]').click();
     await playerGame.locator('.calendar-grid .day').nth(3).click();
@@ -167,6 +167,60 @@ async function main() {
     assert.equal(realRouteSave.day4Best, liveBeforePuzzle.day4Best, 'opening and quitting the live puzzle does not alter existing progress');
     await playerGame.close();
 
+    const adminGame = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    adminGame.on('pageerror', error => errors.push(`day 4 live admin: ${error.message}`));
+    let adminPhotoDownloads = 0;
+    await adminGame.addInitScript(() => {
+      localStorage.setItem('valloi.personal.save.v1', JSON.stringify({
+        version: 1, profile: { name: 'Amaury synthétique' }, coins: 123, stars: 7, found: [], day4Best: 2,
+      }));
+      localStorage.setItem('valloi.admin.session.v2', JSON.stringify({
+        access_token: 'synthetic.admin.token', refresh_token: 'synthetic.admin.refresh', expires_at: 4102444800,
+      }));
+    });
+    await adminGame.route('https://exqwjrdzitoxoneehxwx.supabase.co/**', async route => {
+      const url = new URL(route.request().url());
+      const respond = (body, contentType = 'application/json') => route.fulfill({ status: 200, contentType, body: typeof body === 'string' ? body : JSON.stringify(body) });
+      if (url.pathname === '/auth/v1/user') return respond({ id: 'synthetic-admin' });
+      if (url.pathname === '/rest/v1/valloi_members') return respond([{ user_id: 'synthetic-admin', role: 'admin' }]);
+      if (url.pathname === '/rest/v1/rpc/valloi_server_day') return respond(4);
+      if (url.pathname === '/rest/v1/valloi_surprises') return respond([
+        { id: 'admin-puzzle', recipient_id: 'synthetic-player', day: 4, kind: 'photo', title: 'Puzzle privé publié', content: { use: 'puzzle', path: 'media/synthetic.webp' }, reveal_at: '2026-12-04T00:00:00+01:00', published: true },
+        { id: 'admin-memory', recipient_id: 'synthetic-player', day: 4, kind: 'letter', title: 'Souvenir publié', content: { text: 'Souvenir autorisé', use: 'letter' }, reveal_at: '2026-12-04T00:00:00+01:00', published: true },
+        { id: 'admin-draft', recipient_id: 'synthetic-player', day: 4, kind: 'letter', title: 'Brouillon secret', content: { text: 'NE PAS AFFICHER', use: 'letter' }, reveal_at: '2026-12-04T00:00:00+01:00', published: false },
+        { id: 'admin-future', recipient_id: 'synthetic-player', day: 4, kind: 'letter', title: 'Souvenir futur', content: { text: 'PAS ENCORE', use: 'letter' }, reveal_at: '2026-12-25T00:00:00+01:00', published: true },
+      ]);
+      if (url.pathname.includes('/storage/v1/object/authenticated/')) {
+        assert.match(route.request().headers().authorization || '', /Bearer synthetic\.admin\.token/, 'admin reads the private object with the admin session');
+        adminPhotoDownloads++;
+        return respond('<svg xmlns="http://www.w3.org/2000/svg" width="360" height="640"><rect width="360" height="640" fill="#8ac"/></svg>', 'image/svg+xml');
+      }
+      if (url.pathname === '/rest/v1/valloi_settings' || url.pathname === '/rest/v1/valloi_calendar') return respond([]);
+      return respond([]);
+    });
+    await adminGame.goto(base, { waitUntil: 'load' });
+    await adminGame.locator('#loading').waitFor({ state: 'hidden', timeout: 30000 });
+    await adminGame.waitForFunction(() => !document.querySelector('#play')?.hidden, null, { timeout: 10000 });
+    assert.equal(new URL(adminGame.url()).searchParams.get('personnel'), '1', 'admin session without a route marker is automatically recognized');
+    const adminBeforePuzzle = await adminGame.evaluate(() => JSON.parse(localStorage.getItem('valloi.personal.save.v1')));
+    assert.equal(adminBeforePuzzle.profile.name, 'Amaury synthétique', 'Amaury personal profile is loaded from its own save slot');
+    await adminGame.locator('#play [data-menu="calendar"]').click();
+    await adminGame.locator('.calendar-grid .day').nth(3).click();
+    await adminGame.getByRole('button', { name: /Facile · 3 × 3/ }).waitFor({ state: 'visible', timeout: 10000 });
+    await adminGame.getByRole('button', { name: /Facile · 3 × 3/ }).click();
+    assert.equal(await adminGame.locator('#panel-content .puzzle-board button').count(), 9, 'admin can open the real day 4 private-photo puzzle');
+    await adminGame.getByRole('button', { name: 'Quitter' }).click();
+    assert.ok(adminPhotoDownloads > 0, 'admin photo is downloaded via authenticated private storage');
+    const adminAfterPuzzle = await adminGame.evaluate(() => JSON.parse(localStorage.getItem('valloi.personal.save.v1')));
+    assert.equal(adminAfterPuzzle.coins, adminBeforePuzzle.coins, 'admin puzzle access leaves Cœurs unchanged');
+    assert.equal(adminAfterPuzzle.day4Best, adminBeforePuzzle.day4Best, 'admin puzzle access leaves rewards and progress unchanged');
+    assert.equal(adminAfterPuzzle.profile.name, adminBeforePuzzle.profile.name, 'admin puzzle access preserves Amaury character identity');
+    await adminGame.locator('#play [data-menu="album"]').click();
+    await adminGame.getByText('Souvenir publié', { exact: true }).waitFor({ state: 'visible', timeout: 10000 });
+    assert.equal(await adminGame.getByText('Brouillon secret', { exact: true }).count(), 0, 'admin album does not expose unpublished drafts');
+    assert.equal(await adminGame.getByText('Souvenir futur', { exact: true }).count(), 0, 'admin album does not expose future-revealed memories');
+    await adminGame.close();
+
     const noPlayer = await browser.newPage({ viewport: { width: 390, height: 844 } });
     noPlayer.on('pageerror', error => errors.push(`day 4 no player: ${error.message}`));
     await noPlayer.addInitScript(() => localStorage.setItem('valloi.save.v1', JSON.stringify({
@@ -177,7 +231,7 @@ async function main() {
     await noPlayer.locator('#continue').click();
     await noPlayer.locator('#play [data-menu="calendar"]').click();
     await noPlayer.locator('.calendar-grid .day').nth(3).click();
-    await noPlayer.getByText('Connecte-toi au compte joueuse d’Aya pour ouvrir ce puzzle avec sa photographie privée.', { exact: true }).waitFor({ state: 'visible', timeout: 10000 });
+    await noPlayer.getByText('Connecte-toi à ton compte Valloi autorisé pour ouvrir ce souvenir privé.', { exact: true }).waitFor({ state: 'visible', timeout: 10000 });
     assert.equal(await noPlayer.locator('#panel-content .puzzle-board').count(), 0, 'live game never substitutes neutral artwork when private photo access is missing');
     await noPlayer.close();
 
