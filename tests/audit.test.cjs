@@ -41,6 +41,7 @@ test('all inline scripts parse and every referenced local JavaScript module exis
     assert.ok(paths.some(src => src.startsWith(({19:'archery19',20:'music20',21:'fantasy21',22:'fair22',23:'forest23',24:'christmas24',25:'finale25'})[day] + '.js?')),
       `day ${day} module is loaded by the game`);
   }
+  assert.match(html, /class="version">V 0\.27\.0 · ENFIN RÉUNIS/);
   assert.match(html, /version 0\.27\.0/);
   assert.match(html, /mode19\.js\?v=0270/);
   assert.match(html, /archery19\.js\?v=0270/);
