@@ -145,6 +145,7 @@ async function main() {
     await playerGame.goto(base, { waitUntil: 'load' });
     await playerGame.locator('#loading').waitFor({ state: 'hidden', timeout: 30000 });
     await playerGame.waitForFunction(() => !document.querySelector('#play')?.hidden, null, { timeout: 10000 });
+    const liveBeforePuzzle = await playerGame.evaluate(() => JSON.parse(localStorage.getItem('valloi.save.v1')));
     await playerGame.locator('#play [data-menu="calendar"]').click();
     await playerGame.locator('.calendar-grid .day').nth(3).click();
     await playerGame.getByRole('button', { name: /Facile · 3 × 3/ }).waitFor({ state: 'visible', timeout: 10000 });
@@ -162,8 +163,8 @@ async function main() {
     }
     assert.ok(playerPhotoDownloads >= 1, 'live game retrieves the photo through the authenticated player role');
     const realRouteSave = await playerGame.evaluate(() => JSON.parse(localStorage.getItem('valloi.save.v1')));
-    assert.equal(realRouteSave.coins, 37, 'quitting the real-route test does not alter Cœurs');
-    assert.equal(realRouteSave.day4Best, 1, 'quitting the real-route test does not alter existing progress');
+    assert.equal(realRouteSave.coins, liveBeforePuzzle.coins, 'opening and quitting the live puzzle does not alter Cœurs');
+    assert.equal(realRouteSave.day4Best, liveBeforePuzzle.day4Best, 'opening and quitting the live puzzle does not alter existing progress');
     await playerGame.close();
 
     const noPlayer = await browser.newPage({ viewport: { width: 390, height: 844 } });
