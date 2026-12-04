@@ -40,7 +40,7 @@ async function main() {
       await page.locator('#loading').waitFor({ state: 'hidden', timeout: 30000 });
       assert.equal(await page.locator('#title').isVisible(), true, 'title screen renders');
       assert.equal(await page.locator('#continue').isEnabled(), true, 'synthetic save is recognized');
-      await page.locator('[data-menu="calendar"]').click();
+      await page.locator('#title [data-menu="calendar"]').click();
       const day25 = page.locator('.calendar-grid .day').nth(24);
       const unlocked25 = await page.evaluate(() => {
         const parts = Object.fromEntries(new Intl.DateTimeFormat('fr-FR', {
